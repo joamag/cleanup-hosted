@@ -5,6 +5,10 @@ inputs:
     description: "Should remove temporary directories"
     required: false
     default: "false"
+  remove-jinja-cache:
+    description: "Should remove the Jinja bytecode caches of the temporary directory"
+    required: false
+    default: "true"
   remove-home-cache:
     description: "Should remove home cache directories"
     required: false

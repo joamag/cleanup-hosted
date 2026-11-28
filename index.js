@@ -38,6 +38,30 @@ async function removeTemp(tempPath = os.tmpdir(), remove = removePath) {
     console.warn(`Removed the contents of ${tempPath} directory`);
 }
 
+function isJinjaCache(name) {
+    return /^_jinja2-cache-[0-9]+$/.test(name) || /^__jinja2_[0-9a-f]+\.cache$/.test(name);
+}
+
+async function removeJinjaCache(tempPath = os.tmpdir(), remove = removePath) {
+    if (!fs.existsSync(tempPath)) {
+        console.warn(`Skipping Jinja cache removal, ${tempPath} does not exist`);
+        return;
+    }
+    const names = fs.readdirSync(tempPath).filter(isJinjaCache);
+    if (names.length === 0) {
+        console.warn(`Skipping Jinja cache removal, no cache found in ${tempPath}`);
+        return;
+    }
+    for (const name of names) {
+        try {
+            await remove(path.join(tempPath, name));
+        } catch (err) {
+            console.warn(`Skipping ${path.join(tempPath, name)}, it could not be removed (${err})`);
+        }
+    }
+    console.warn(`Removed the Jinja bytecode caches of ${tempPath} directory`);
+}
+
 async function removeHomeCache(
     homeCachePath = path.join(os.homedir(), ".cache"),
     remove = removePath
@@ -131,6 +155,7 @@ async function removeAll(getInput = core.getInput, remove = removePath, exec = e
         await recoverPackageManager(undefined, undefined, exec);
     }
     if (getInput("remove-temp") === "true") await removeTemp(undefined, remove);
+    if (getInput("remove-jinja-cache") === "true") await removeJinjaCache(undefined, remove);
     if (getInput("remove-home-cache") === "true") await removeHomeCache(undefined, remove);
     if (getInput("remove-home-colony") === "true") await removeHomeColony(undefined, remove);
     if (getInput("remove-tools") === "true") await removeTools(undefined, remove);
@@ -153,6 +178,8 @@ module.exports = {
     runCmd,
     removePath,
     removeTemp,
+    isJinjaCache,
+    removeJinjaCache,
     removeHomeCache,
     removeHomeColony,
     removeTools,

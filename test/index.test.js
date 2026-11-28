@@ -8,6 +8,8 @@ const {
     runCmd,
     removePath,
     removeTemp,
+    isJinjaCache,
+    removeJinjaCache,
     removeHomeCache,
     removeHomeColony,
     removeTools,
@@ -162,6 +164,110 @@ test("removeTemp skips when the path does not exist", async () => {
     }
     assert.deepEqual(remove.calls, []);
     assert.match(cap.captured.warn[0], /Skipping temp removal, .* does not exist/);
+});
+
+test("isJinjaCache matches the Jinja bytecode caches of every platform", () => {
+    assert.equal(isJinjaCache("_jinja2-cache-0"), true);
+    assert.equal(isJinjaCache("_jinja2-cache-1000"), true);
+    assert.equal(isJinjaCache("__jinja2_0b5e4b6c2e3d1f9a8c7b6a5f4e3d2c1b0a9f8e7d.cache"), true);
+});
+
+test("isJinjaCache does not match the other entries of the temp directory", () => {
+    assert.equal(isJinjaCache("_jinja2-cache"), false);
+    assert.equal(isJinjaCache("_jinja2-cache-"), false);
+    assert.equal(isJinjaCache("_jinja2-cache-root"), false);
+    assert.equal(isJinjaCache("_jinja2-cache-0.bak"), false);
+    assert.equal(isJinjaCache("jinja2-cache-0"), false);
+    assert.equal(isJinjaCache("__jinja2_.cache"), false);
+    assert.equal(isJinjaCache("__jinja2_0b5e4b6c.cache.tmp"), false);
+    assert.equal(isJinjaCache("__jinja2_NOTHEX.cache"), false);
+    assert.equal(isJinjaCache("pip-cache.cache"), false);
+    assert.equal(isJinjaCache("hostedtoolcache"), false);
+});
+
+test("removeJinjaCache uses the temp directory of the system by default", async () => {
+    const remove = makeFakeRemove();
+    const cap = captureConsole();
+    try {
+        await removeJinjaCache(undefined, remove);
+    } finally {
+        cap.restore();
+    }
+    for (const targetPath of remove.calls) {
+        assert.equal(path.dirname(targetPath), os.tmpdir());
+        assert.equal(isJinjaCache(path.basename(targetPath)), true);
+    }
+    assert.equal(cap.captured.warn.at(-1).includes(os.tmpdir()), true);
+});
+
+test("removeJinjaCache removes only the Jinja bytecode caches of a custom path", async () => {
+    const files = {
+        "_jinja2-cache-0/__jinja2_0b5e4b6c.cache": true,
+        "_jinja2-cache-1000/__jinja2_9f8e7d6c.cache": true,
+        "__jinja2_a1b2c3d4.cache": true,
+        "_jinja2-cache-root/__jinja2_0b5e4b6c.cache": false,
+        "pip-build/setup.py": false,
+        "notes.cache": false
+    };
+    const root = makeTree(Object.keys(files));
+    const cap = captureConsole();
+    try {
+        await removeJinjaCache(root);
+        for (const [name, removed] of Object.entries(files)) {
+            assert.equal(fs.existsSync(path.join(root, name)), !removed, name);
+        }
+        assert.deepEqual(fs.readdirSync(root).sort(), ["_jinja2-cache-root", "notes.cache", "pip-build"]);
+    } finally {
+        cap.restore();
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+    assert.deepEqual(cap.captured.warn, [`Removed the Jinja bytecode caches of ${root} directory`]);
+});
+
+test("removeJinjaCache keeps going when a cache can not be removed", async () => {
+    const root = makeTree(["_jinja2-cache-0/__jinja2_0b5e4b6c.cache", "__jinja2_a1b2c3d4.cache"]);
+    const remove = makeFakeRemove([path.join(root, "_jinja2-cache-0")]);
+    const cap = captureConsole();
+    try {
+        await removeJinjaCache(root, remove);
+    } finally {
+        cap.restore();
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+    assert.deepEqual(remove.calls.sort(), [
+        path.join(root, "__jinja2_a1b2c3d4.cache"),
+        path.join(root, "_jinja2-cache-0")
+    ]);
+    assert.equal(cap.captured.warn.length, 2);
+    assert.match(cap.captured.warn[0], /_jinja2-cache-0, it could not be removed \(Error: busy\)/);
+    assert.match(cap.captured.warn[1], /Removed the Jinja bytecode caches/);
+});
+
+test("removeJinjaCache skips when there's no Jinja cache", async () => {
+    const root = makeTree(["pip-build/setup.py", "notes.cache"]);
+    const remove = makeFakeRemove();
+    const cap = captureConsole();
+    try {
+        await removeJinjaCache(root, remove);
+    } finally {
+        cap.restore();
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+    assert.deepEqual(remove.calls, []);
+    assert.equal(cap.captured.warn.length, 1);
+    assert.match(cap.captured.warn[0], /Skipping Jinja cache removal, no cache found in/);
+});
+
+test("removeJinjaCache skips when the path does not exist", async () => {
+    const remove = makeFakeRemove();
+    const cap = captureConsole();
+    try {
+        await removeJinjaCache(path.join(os.tmpdir(), "cleanup-hosted-missing"), remove);
+    } finally {
+        cap.restore();
+    }
+    assert.deepEqual(remove.calls, []);
+    assert.match(cap.captured.warn[0], /Skipping Jinja cache removal, .* does not exist/);
 });
 
 test("removeHomeCache uses the .cache directory of the home by default", async () => {
@@ -423,6 +529,7 @@ test("removeAll runs only the steps whose input is 'true'", async () => {
     const cap = captureConsole();
     const inputs = {
         "remove-temp": "false",
+        "remove-jinja-cache": "false",
         "remove-home-cache": "true",
         "remove-home-colony": "true",
         "remove-tools": "false",
@@ -455,6 +562,23 @@ test("removeAll runs nothing when all inputs are 'false'", async () => {
     assert.deepEqual(remove.calls, []);
     assert.deepEqual(exec.calls, []);
     assert.deepEqual(cap.captured.warn, []);
+});
+
+test("removeAll removes the Jinja caches of the temp directory when its input is 'true'", async () => {
+    const remove = makeFakeRemove();
+    const cap = captureConsole();
+    const getInput = name => (name === "remove-jinja-cache" ? "true" : "false");
+    try {
+        await removeAll(getInput, remove);
+    } finally {
+        cap.restore();
+    }
+    for (const targetPath of remove.calls) {
+        assert.equal(path.dirname(targetPath), os.tmpdir());
+        assert.equal(isJinjaCache(path.basename(targetPath)), true);
+    }
+    assert.equal(cap.captured.warn.length, 1);
+    assert.match(cap.captured.warn[0], /Jinja/);
 });
 
 test("removeAll removes the git locks of the workspace when its input is 'true'", async () => {
