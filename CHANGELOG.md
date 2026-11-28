@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Support for the removal of stale git lock files of the workspace (eg: of submodules), left by interrupted jobs
 * Recovery of an interrupted package manager on the runner (dpkg on Debian based systems), left by jobs cancelled during an installation
 * Unit tests running on Linux, macOS and Windows
+* Removal of the Jinja bytecode caches of the temporary directory, which CPython and PyPy jobs sharing a runner could load from each other
 
 ### Changed
 
