@@ -8,6 +8,7 @@ const {
     runCmd,
     removePath,
     readMountPoints,
+    canonicalPath,
     removeKeepingMounts,
     removeTemp,
     removeHomeCache,
@@ -42,7 +43,7 @@ function makeFakeRemove(failures = []) {
 }
 
 function makeTree(files) {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "cleanup-hosted-"));
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cleanup-hosted-")));
     for (const name of files) {
         fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
         fs.writeFileSync(path.join(root, name), "");
@@ -135,6 +136,45 @@ test("readMountPoints is empty without a mountinfo file", () => {
     assert.deepEqual(readMountPoints(path.join(os.tmpdir(), "cleanup-hosted-no-mountinfo")), []);
 });
 
+test(
+    "canonicalPath resolves the parent of a path to its real path",
+    { skip: process.platform === "win32" },
+    () => {
+        const root = makeTree(["real/a"]);
+        fs.symlinkSync(path.join(root, "real"), path.join(root, "linked"));
+        try {
+            assert.equal(canonicalPath(path.join(root, "linked", "a")), path.join(root, "real", "a"));
+        } finally {
+            fs.rmSync(root, { recursive: true, force: true });
+        }
+    }
+);
+
+test(
+    "canonicalPath keeps the path itself when it is a symbolic link",
+    { skip: process.platform === "win32" },
+    () => {
+        const root = makeTree(["real/a"]);
+        fs.symlinkSync(path.join(root, "real"), path.join(root, "linked"));
+        try {
+            assert.equal(canonicalPath(path.join(root, "linked")), path.join(root, "linked"));
+        } finally {
+            fs.rmSync(root, { recursive: true, force: true });
+        }
+    }
+);
+
+test("canonicalPath falls back to the resolved path when the parent does not exist", () => {
+    const missingPath = path.join(os.tmpdir(), "cleanup-hosted-missing", "a");
+    assert.equal(canonicalPath(missingPath), path.resolve(missingPath));
+    assert.equal(
+        canonicalPath("relative/a", () => {
+            throw new Error("denied");
+        }),
+        path.resolve("relative/a")
+    );
+});
+
 test("removeKeepingMounts removes a path with no mount point in it", async () => {
     const remove = makeFakeRemove();
     await removeKeepingMounts("/home/.cache", ["/", "/data"], remove);
@@ -144,13 +184,14 @@ test("removeKeepingMounts removes a path with no mount point in it", async () =>
 test("removeKeepingMounts keeps a path that is a mount point", async () => {
     const remove = makeFakeRemove();
     const cap = captureConsole();
+    const toolsPath = path.resolve("/opt/hostedtoolcache");
     try {
-        await removeKeepingMounts("/opt/hostedtoolcache", ["/", "/opt/hostedtoolcache"], remove);
+        await removeKeepingMounts(toolsPath, [path.resolve("/"), toolsPath], remove);
     } finally {
         cap.restore();
     }
     assert.deepEqual(remove.calls, []);
-    assert.match(cap.captured.warn[0], /Keeping \/opt\/hostedtoolcache, it is a mount point/);
+    assert.match(cap.captured.warn[0], /Keeping .*hostedtoolcache, it is a mount point/);
 });
 
 test("removeKeepingMounts removes the entries around a mount point, keeping it", async () => {
@@ -167,6 +208,29 @@ test("removeKeepingMounts removes the entries around a mount point, keeping it",
     assert.deepEqual(remove.calls.sort(), [path.join(root, "black"), path.join(root, "file")].sort());
     assert.equal(cap.captured.warn.length, 2);
 });
+
+test(
+    "removeKeepingMounts keeps a mount point below a symbolic link",
+    { skip: process.platform === "win32" },
+    async () => {
+        const remove = makeFakeRemove();
+        const cap = captureConsole();
+        const root = makeTree(["real/.cache/pip/a", "real/.cache/other/b"]);
+        fs.symlinkSync(path.join(root, "real"), path.join(root, "home"));
+        try {
+            await removeKeepingMounts(
+                path.join(root, "home", ".cache"),
+                [path.join(root, "real", ".cache", "pip")],
+                remove
+            );
+        } finally {
+            cap.restore();
+            fs.rmSync(root, { recursive: true, force: true });
+        }
+        assert.deepEqual(remove.calls, [path.join(root, "real", ".cache", "other")]);
+        assert.match(cap.captured.warn[0], /Keeping .*pip, it is a mount point/);
+    }
+);
 
 test("removeTemp uses the temp directory of the system by default", async () => {
     const remove = makeFakeRemove();
@@ -295,7 +359,7 @@ test("removeTools keeps the tools directory when it is a mount point", async () 
     const remove = makeFakeRemove();
     const cap = captureConsole();
     const varName = "TEST_TOOLS_DIR_MOUNTED";
-    const toolsPath = path.join(os.tmpdir(), "hostedtoolcache");
+    const toolsPath = path.join(fs.realpathSync(os.tmpdir()), "hostedtoolcache");
     process.env[varName] = toolsPath;
     try {
         await removeTools(varName, remove, [toolsPath]);
@@ -580,7 +644,7 @@ test("removeAll keeps the mount points of the mountinfo file", async () => {
     const cap = captureConsole();
     const root = makeTree([]);
     const mountInfoPath = path.join(root, "mountinfo");
-    const homeCachePath = path.join(os.homedir(), ".cache");
+    const homeCachePath = path.join(fs.realpathSync(os.homedir()), ".cache");
     fs.writeFileSync(mountInfoPath, `35 22 252:0 /pip ${homeCachePath} rw - ext4 /dev/vda rw\n`);
     const inputs = { "remove-home-cache": "true", "keep-mounts": "true" };
     const getInput = name => inputs[name] || "false";

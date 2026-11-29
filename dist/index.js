@@ -42,8 +42,20 @@ function readMountPoints(mountInfoPath = "/proc/self/mountinfo") {
         );
 }
 
+function canonicalPath(targetPath, realpath = fs.realpathSync) {
+    // the mount points are physical paths, so the parent of the target is
+    // resolved to its real path, while the target itself is kept as it is,
+    // so that a symbolic link is removed and not followed
+    const resolved = path.resolve(targetPath);
+    try {
+        return path.join(realpath(path.dirname(resolved)), path.basename(resolved));
+    } catch (err) {
+        return resolved;
+    }
+}
+
 async function removeKeepingMounts(targetPath, mountPoints = [], remove = removePath) {
-    const target = path.resolve(targetPath);
+    const target = canonicalPath(targetPath);
     const inside = mountPoints.filter(
         mount => mount === target || mount.startsWith(target + path.sep)
     );
@@ -204,6 +216,7 @@ module.exports = {
     runCmd,
     removePath,
     readMountPoints,
+    canonicalPath,
     removeKeepingMounts,
     removeTemp,
     removeHomeCache,
