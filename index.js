@@ -23,14 +23,45 @@ async function removePath(targetPath, rm = fs.promises.rm) {
     await rm(targetPath, { recursive: true, force: true });
 }
 
-async function removeTemp(tempPath = os.tmpdir(), remove = removePath) {
+function readMountPoints(mountInfoPath = "/proc/self/mountinfo") {
+    if (!fs.existsSync(mountInfoPath)) return [];
+    return fs
+        .readFileSync(mountInfoPath, "utf8")
+        .split("\n")
+        .filter(line => line.trim())
+        .map(line =>
+            line
+                .split(" ")[4]
+                .replace(/\\([0-7]{3})/g, (_, code) => String.fromCharCode(parseInt(code, 8)))
+        );
+}
+
+async function removeKeepingMounts(targetPath, mountPoints = [], remove = removePath) {
+    const target = path.resolve(targetPath);
+    const inside = mountPoints.filter(
+        mount => mount === target || mount.startsWith(target + path.sep)
+    );
+    if (inside.length === 0) {
+        await remove(targetPath);
+        return;
+    }
+    if (inside.includes(target)) {
+        console.warn(`Keeping ${targetPath}, it is a mount point (eg: a persistent cache)`);
+        return;
+    }
+    for (const name of fs.readdirSync(target)) {
+        await removeKeepingMounts(path.join(target, name), inside, remove);
+    }
+}
+
+async function removeTemp(tempPath = os.tmpdir(), remove = removePath, mountPoints = []) {
     if (!fs.existsSync(tempPath)) {
         console.warn(`Skipping temp removal, ${tempPath} does not exist`);
         return;
     }
     for (const name of fs.readdirSync(tempPath)) {
         try {
-            await remove(path.join(tempPath, name));
+            await removeKeepingMounts(path.join(tempPath, name), mountPoints, remove);
         } catch (err) {
             console.warn(`Skipping ${path.join(tempPath, name)}, it could not be removed (${err})`);
         }
@@ -40,27 +71,29 @@ async function removeTemp(tempPath = os.tmpdir(), remove = removePath) {
 
 async function removeHomeCache(
     homeCachePath = path.join(os.homedir(), ".cache"),
-    remove = removePath
+    remove = removePath,
+    mountPoints = []
 ) {
-    await remove(homeCachePath);
+    await removeKeepingMounts(homeCachePath, mountPoints, remove);
     console.warn(`Removed ${homeCachePath} directory`);
 }
 
 async function removeHomeColony(
     homeColonyPath = path.join(os.homedir(), ".colony"),
-    remove = removePath
+    remove = removePath,
+    mountPoints = []
 ) {
-    await remove(homeColonyPath);
+    await removeKeepingMounts(homeColonyPath, mountPoints, remove);
     console.warn(`Removed ${homeColonyPath} directory`);
 }
 
-async function removeTools(toolsEnv = "AGENT_TOOLSDIRECTORY", remove = removePath) {
+async function removeTools(toolsEnv = "AGENT_TOOLSDIRECTORY", remove = removePath, mountPoints = []) {
     const toolsPath = process.env[toolsEnv];
     if (toolsPath === undefined) {
         console.warn(`Skipping tools removal, ${toolsEnv} env does not exist`);
         return;
     }
-    await remove(toolsPath);
+    await removeKeepingMounts(toolsPath, mountPoints, remove);
     console.warn(`Removed tools directory using $${toolsEnv} (${toolsPath})`);
 }
 
@@ -126,14 +159,26 @@ async function recoverPackageManager(
     console.warn("Recovered the interrupted dpkg (dpkg --configure -a)");
 }
 
-async function removeAll(getInput = core.getInput, remove = removePath, exec = execAsync) {
+async function removeAll(
+    getInput = core.getInput,
+    remove = removePath,
+    exec = execAsync,
+    mountInfoPath = undefined
+) {
+    // the mount points (eg: the persistent caches bind mounted into a
+    // self-hosted runner) are kept, unless explicitly disabled
+    const mountPoints = getInput("keep-mounts") === "false" ? [] : readMountPoints(mountInfoPath);
     if (getInput("recover-package-manager") === "true") {
         await recoverPackageManager(undefined, undefined, exec);
     }
-    if (getInput("remove-temp") === "true") await removeTemp(undefined, remove);
-    if (getInput("remove-home-cache") === "true") await removeHomeCache(undefined, remove);
-    if (getInput("remove-home-colony") === "true") await removeHomeColony(undefined, remove);
-    if (getInput("remove-tools") === "true") await removeTools(undefined, remove);
+    if (getInput("remove-temp") === "true") await removeTemp(undefined, remove, mountPoints);
+    if (getInput("remove-home-cache") === "true") {
+        await removeHomeCache(undefined, remove, mountPoints);
+    }
+    if (getInput("remove-home-colony") === "true") {
+        await removeHomeColony(undefined, remove, mountPoints);
+    }
+    if (getInput("remove-tools") === "true") await removeTools(undefined, remove, mountPoints);
     if (getInput("remove-git-locks") === "true") await removeGitLocks(undefined, remove);
 }
 
@@ -152,6 +197,8 @@ if (require.main === module) {
 module.exports = {
     runCmd,
     removePath,
+    readMountPoints,
+    removeKeepingMounts,
     removeTemp,
     removeHomeCache,
     removeHomeColony,

@@ -7,6 +7,8 @@ const path = require("node:path");
 const {
     runCmd,
     removePath,
+    readMountPoints,
+    removeKeepingMounts,
     removeTemp,
     removeHomeCache,
     removeHomeColony,
@@ -110,6 +112,62 @@ test("removePath removes recursively and with force", async () => {
     assert.deepEqual(calls, [["/some/path", { recursive: true, force: true }]]);
 });
 
+test("readMountPoints reads the mount points of a mountinfo file", () => {
+    const root = makeTree([]);
+    const mountInfoPath = path.join(root, "mountinfo");
+    fs.writeFileSync(
+        mountInfoPath,
+        [
+            "22 1 0:21 / / rw,relatime - overlay overlay rw",
+            "35 22 252:0 /cache/pip /root/.cache/pip rw,relatime - ext4 /dev/vda rw",
+            "36 22 252:0 /cache/my\\040tools /opt/my\\040tools rw,relatime - ext4 /dev/vda rw",
+            ""
+        ].join("\n")
+    );
+    try {
+        assert.deepEqual(readMountPoints(mountInfoPath), ["/", "/root/.cache/pip", "/opt/my tools"]);
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test("readMountPoints is empty without a mountinfo file", () => {
+    assert.deepEqual(readMountPoints(path.join(os.tmpdir(), "cleanup-hosted-no-mountinfo")), []);
+});
+
+test("removeKeepingMounts removes a path with no mount point in it", async () => {
+    const remove = makeFakeRemove();
+    await removeKeepingMounts("/home/.cache", ["/", "/data"], remove);
+    assert.deepEqual(remove.calls, ["/home/.cache"]);
+});
+
+test("removeKeepingMounts keeps a path that is a mount point", async () => {
+    const remove = makeFakeRemove();
+    const cap = captureConsole();
+    try {
+        await removeKeepingMounts("/opt/hostedtoolcache", ["/", "/opt/hostedtoolcache"], remove);
+    } finally {
+        cap.restore();
+    }
+    assert.deepEqual(remove.calls, []);
+    assert.match(cap.captured.warn[0], /Keeping \/opt\/hostedtoolcache, it is a mount point/);
+});
+
+test("removeKeepingMounts removes the entries around a mount point, keeping it", async () => {
+    const remove = makeFakeRemove();
+    const cap = captureConsole();
+    const root = makeTree(["pip/http/a", "ms-playwright/chromium/b", "black/c", "file"]);
+    const mounts = ["/", path.join(root, "pip"), path.join(root, "ms-playwright", "chromium")];
+    try {
+        await removeKeepingMounts(root, mounts, remove);
+    } finally {
+        cap.restore();
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+    assert.deepEqual(remove.calls.sort(), [path.join(root, "black"), path.join(root, "file")].sort());
+    assert.equal(cap.captured.warn.length, 2);
+});
+
 test("removeTemp uses the temp directory of the system by default", async () => {
     const remove = makeFakeRemove();
     const cap = captureConsole();
@@ -175,6 +233,19 @@ test("removeHomeCache uses the .cache directory of the home by default", async (
     assert.deepEqual(remove.calls, [path.join(os.homedir(), ".cache")]);
 });
 
+test("removeHomeCache keeps the mount points in the .cache directory", async () => {
+    const remove = makeFakeRemove();
+    const cap = captureConsole();
+    const root = makeTree(["pip/a", "other/b"]);
+    try {
+        await removeHomeCache(root, remove, [path.join(root, "pip")]);
+    } finally {
+        cap.restore();
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+    assert.deepEqual(remove.calls, [path.join(root, "other")]);
+});
+
 test("removeHomeColony uses the .colony directory of the home by default", async () => {
     const remove = makeFakeRemove();
     const cap = captureConsole();
@@ -218,6 +289,22 @@ test("removeTools removes the path when env var is set", async () => {
         delete process.env[varName];
     }
     assert.deepEqual(remove.calls, [path.join(os.tmpdir(), "hostedtoolcache")]);
+});
+
+test("removeTools keeps the tools directory when it is a mount point", async () => {
+    const remove = makeFakeRemove();
+    const cap = captureConsole();
+    const varName = "TEST_TOOLS_DIR_MOUNTED";
+    const toolsPath = path.join(os.tmpdir(), "hostedtoolcache");
+    process.env[varName] = toolsPath;
+    try {
+        await removeTools(varName, remove, [toolsPath]);
+    } finally {
+        cap.restore();
+        delete process.env[varName];
+    }
+    assert.deepEqual(remove.calls, []);
+    assert.match(cap.captured.warn[0], /Keeping .*hostedtoolcache, it is a mount point/);
 });
 
 test("findGitLocks finds only the lock files of the git directories", () => {
@@ -486,4 +573,40 @@ test("removeAll recovers the package manager when its input is 'true'", async ()
     }
     assert.equal(cap.captured.warn.length, 1);
     assert.match(cap.captured.warn[0], /package manager recovery|interrupted dpkg/);
+});
+
+test("removeAll keeps the mount points of the mountinfo file", async () => {
+    const remove = makeFakeRemove();
+    const cap = captureConsole();
+    const root = makeTree([]);
+    const mountInfoPath = path.join(root, "mountinfo");
+    const homeCachePath = path.join(os.homedir(), ".cache");
+    fs.writeFileSync(mountInfoPath, `35 22 252:0 /pip ${homeCachePath} rw - ext4 /dev/vda rw\n`);
+    const inputs = { "remove-home-cache": "true", "keep-mounts": "true" };
+    const getInput = name => inputs[name] || "false";
+    try {
+        await removeAll(getInput, remove, makeFakeExec(), mountInfoPath);
+    } finally {
+        cap.restore();
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+    assert.deepEqual(remove.calls, []);
+});
+
+test("removeAll removes the mount points too when keep-mounts is 'false'", async () => {
+    const remove = makeFakeRemove();
+    const cap = captureConsole();
+    const root = makeTree([]);
+    const mountInfoPath = path.join(root, "mountinfo");
+    const homeCachePath = path.join(os.homedir(), ".cache");
+    fs.writeFileSync(mountInfoPath, `35 22 252:0 /pip ${homeCachePath} rw - ext4 /dev/vda rw\n`);
+    const inputs = { "remove-home-cache": "true", "keep-mounts": "false" };
+    const getInput = name => inputs[name] || "false";
+    try {
+        await removeAll(getInput, remove, makeFakeExec(), mountInfoPath);
+    } finally {
+        cap.restore();
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+    assert.deepEqual(remove.calls, [homeCachePath]);
 });

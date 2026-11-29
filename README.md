@@ -28,6 +28,9 @@ npm test
     remove-tools: true
     remove-git-locks: true
     recover-package-manager: true
+    keep-mounts: true
 ```
 
 The `recover-package-manager` step completes an operation of the package manager of the runner that was interrupted (eg: a job cancelled during an `apt-get install`), which would make every later installation on that runner fail. It runs `dpkg --configure -a` (with `sudo -n` when not running as root) on the Linux runners whose dpkg was interrupted, and is skipped on the other platforms and package managers. A failed recovery is reported as a warning, not failing the job.
+
+The `keep-mounts` option (on by default) keeps every mount point and its contents when removing, so that the persistent caches bind mounted into a self-hosted runner (eg: the tool cache, `~/.cache/pip` or `~/.npm`) survive the cleanup, while everything around them is still removed. The mount points come from `/proc/self/mountinfo`, so on the platforms without it nothing changes.
