@@ -25,6 +25,10 @@ inputs:
     description: "Should recover the package manager of the runner from an interrupted operation (eg: dpkg on Debian based systems)"
     required: false
     default: "true"
+  keep-mounts:
+    description: "Should keep the mount points (eg: the persistent caches of a self-hosted runner) and their contents when removing"
+    required: false
+    default: "true"
 runs:
   using: "node24"
   main: "dist/index.js"
