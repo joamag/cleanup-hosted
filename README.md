@@ -4,18 +4,17 @@ Simple GitHub action to cleanup an hosted GitHub Runner environment.
 
 Runs on Linux, macOS and Windows runners, the paths being the ones of the platform (eg: the temporary directory of the system and the home of the user), and the steps that do not apply to a platform being skipped with a warning.
 
-## Build
+## Development
+
+The action is written in TypeScript, in `src/`, and bundled with Rollup into `dist/index.js`, the file the runners run, which is committed with every change, as the `Check Transpiled JavaScript` workflow fails when it differs from a fresh bundle.
 
 ```bash
 npm install
-npm run build
-```
-
-## Test
-
-```bash
+npm run bundle
 npm test
 ```
+
+`npm run all` formats, lints, tests and bundles in one go, the tests (Jest, in `__tests__/`) reporting their coverage.
 
 ## Usage
 

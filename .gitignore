@@ -1,8 +1,8 @@
 yarn.lock
-package-lock.json
 
 .DS_Store
 
 /.vscode/settings.json
 
 /node_modules
+/coverage
