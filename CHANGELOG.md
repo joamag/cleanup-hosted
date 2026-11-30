@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+* Rewritten in TypeScript, with the tooling of GitHub's TypeScript action template
 * Bumped Node.js action runtime to 24
 * Bumped `@actions/core` to ^1.11.1
 * Bumped `@vercel/ncc` to ^0.38.4
