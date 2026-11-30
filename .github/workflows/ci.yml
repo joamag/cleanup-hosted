@@ -43,8 +43,6 @@ jobs:
         id: npm-lint
         run: npm run lint
 
-      # runs jest directly, with its options in the environment, as the npm
-      # scripts set them inline, which the Windows shell does not support
       - name: Test
         id: npm-ci-test
         run: npx jest
