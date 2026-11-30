@@ -1,3 +1,8 @@
+/**
+ * Recovers a dpkg left interrupted by a previous job, with dpkg --configure -a,
+ * so that the next package installs do not fail.
+ */
+
 import process from "process";
 import fs from "fs";
 import path from "path";

@@ -1,3 +1,8 @@
+/**
+ * Mocks of the functions of the "@actions/core" module that the action uses,
+ * replacing the module in the unit tests.
+ */
+
 import type * as core from "@actions/core";
 import { jest } from "@jest/globals";
 

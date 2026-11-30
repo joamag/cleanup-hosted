@@ -1,3 +1,8 @@
+/**
+ * The removals of the action (the temporary directory, the home caches,
+ * Colony's home and the tool cache), which keep the mount points of the runner.
+ */
+
 import process from "process";
 import fs from "fs";
 import os from "os";

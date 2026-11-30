@@ -1,4 +1,7 @@
-// See: https://rollupjs.org/introduction/
+/**
+ * The Rollup configuration, bundling the action from src/index.ts, with its
+ * dependencies, into the single ES module dist/index.js that the runner runs.
+ */
 
 import commonjs from "@rollup/plugin-commonjs";
 import nodeResolve from "@rollup/plugin-node-resolve";

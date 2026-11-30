@@ -1,3 +1,8 @@
+/**
+ * Fakes shared by the unit tests: a command runner and a removal that record
+ * their calls, a temporary tree of files and the capture of the console.
+ */
+
 import { jest } from "@jest/globals";
 import fs from "fs";
 import os from "os";

@@ -1,3 +1,8 @@
+/**
+ * The main logic of the action: reads its inputs and runs each of the cleanups
+ * they enable, keeping the mount points unless told otherwise.
+ */
+
 import * as core from "@actions/core";
 import { Exec, execAsync } from "./cmd.js";
 import { recoverPackageManager } from "./package-manager.js";

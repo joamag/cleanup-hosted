@@ -28739,6 +28739,10 @@ function error(message, properties = {}) {
     issueCommand('error', toCommandProperties(properties), message instanceof Error ? message.toString() : message);
 }
 
+/**
+ * Runs the shell commands of the action, logging their output and failing on
+ * their errors.
+ */
 const execAsync = require$$6.promisify(child.exec);
 async function runCmd(cmd, exec = execAsync) {
     try {
@@ -28754,6 +28758,10 @@ async function runCmd(cmd, exec = execAsync) {
     }
 }
 
+/**
+ * Recovers a dpkg left interrupted by a previous job, with dpkg --configure -a,
+ * so that the next package installs do not fail.
+ */
 function isDpkgInterrupted(dpkgPath = "/var/lib/dpkg") {
     const updatesPath = path.join(dpkgPath, "updates");
     if (!fs__default.existsSync(updatesPath))
@@ -28784,6 +28792,10 @@ async function recoverPackageManager(platform = process$1.platform, dpkgPath = "
     console.warn("Recovered the interrupted dpkg (dpkg --configure -a)");
 }
 
+/**
+ * The removals of the action (the temporary directory, the home caches,
+ * Colony's home and the tool cache), which keep the mount points of the runner.
+ */
 async function removePath(targetPath, rm = fs__default.promises.rm) {
     await rm(targetPath, { recursive: true, force: true });
 }
@@ -28858,6 +28870,10 @@ async function removeTools(toolsEnv = "AGENT_TOOLSDIRECTORY", remove = removePat
     console.warn(`Removed tools directory using $${toolsEnv} (${toolsPath})`);
 }
 
+/**
+ * Finds and removes the stale git locks (the .lock files inside .git
+ * directories) left in the workspace by interrupted jobs.
+ */
 function findGitLocks(dirPath, inGit = false) {
     const locks = [];
     for (const entry of fs__default.readdirSync(dirPath, { withFileTypes: true })) {
@@ -28887,6 +28903,10 @@ async function removeGitLocks(workspaceEnv = "GITHUB_WORKSPACE", remove = remove
     console.warn(`Removed git locks using $${workspaceEnv} (${workspacePath})`);
 }
 
+/**
+ * The main logic of the action: reads its inputs and runs each of the cleanups
+ * they enable, keeping the mount points unless told otherwise.
+ */
 async function removeAll(getInput$1 = getInput, remove = removePath, exec = execAsync, mountInfoPath = undefined) {
     // the mount points (eg: the persistent caches bind mounted into a
     // self-hosted runner) are kept, unless explicitly disabled

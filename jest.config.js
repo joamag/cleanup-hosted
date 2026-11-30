@@ -1,4 +1,7 @@
-// See: https://jestjs.io/docs/configuration
+/**
+ * The Jest configuration, running the TypeScript tests as ES modules through
+ * ts-jest and collecting the coverage of the sources in src/.
+ */
 
 /** @type {import('ts-jest').JestConfigWithTsJest} **/
 export default {

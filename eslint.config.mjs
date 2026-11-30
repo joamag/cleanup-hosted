@@ -1,4 +1,8 @@
-// See: https://eslint.org/docs/latest/use/configure/configuration-files
+/**
+ * The ESLint configuration, linting the sources, the tests and the configuration
+ * files with the recommended rules of ESLint, TypeScript ESLint, Jest and
+ * Prettier.
+ */
 
 import { FlatCompat } from "@eslint/eslintrc";
 import js from "@eslint/js";

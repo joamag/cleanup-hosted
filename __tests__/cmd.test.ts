@@ -1,6 +1,7 @@
 /**
  * Unit tests for the running of the commands, src/cmd.ts
  */
+
 import { captureConsole, makeFakeExec } from "../__fixtures__/fakes.js";
 import { runCmd } from "../src/cmd.js";
 

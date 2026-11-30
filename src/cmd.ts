@@ -1,3 +1,8 @@
+/**
+ * Runs the shell commands of the action, logging their output and failing on
+ * their errors.
+ */
+
 import util from "util";
 import childProcess from "child_process";
 

@@ -1,3 +1,8 @@
+/**
+ * Finds and removes the stale git locks (the .lock files inside .git
+ * directories) left in the workspace by interrupted jobs.
+ */
+
 import process from "process";
 import fs from "fs";
 import path from "path";
