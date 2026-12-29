@@ -115,6 +115,27 @@ describe("main.ts", () => {
         expect(remove.calls).toEqual([path.join(workspace, ".git", "index.lock")]);
     });
 
+    it("removeAll removes the half cloned submodules when its input is 'true'", async () => {
+        const remove = makeFakeRemove();
+        const cap = captureConsole();
+        const workspace = makeTree([".git/modules/libs/HEAD", "libs/.git"]);
+        const gitPath = path.join(workspace, ".git", "modules", "libs");
+        fs.writeFileSync(path.join(gitPath, "HEAD"), "ref: refs/heads/.invalid\n");
+        fs.writeFileSync(path.join(workspace, "libs", ".git"), `gitdir: ${gitPath}\n`);
+        const previous = process.env.GITHUB_WORKSPACE;
+        process.env.GITHUB_WORKSPACE = workspace;
+        const getInput = (name: string) => (name === "remove-half-cloned" ? "true" : "false");
+        try {
+            await removeAll(getInput, remove);
+        } finally {
+            cap.restore();
+            if (previous === undefined) delete process.env.GITHUB_WORKSPACE;
+            else process.env.GITHUB_WORKSPACE = previous;
+            fs.rmSync(workspace, { recursive: true, force: true });
+        }
+        expect(remove.calls).toEqual([path.join(workspace, "libs", ".git"), gitPath]);
+    });
+
     it("removeAll recovers the package manager when its input is 'true'", async () => {
         const exec = makeFakeExec();
         const cap = captureConsole();

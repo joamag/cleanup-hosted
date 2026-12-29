@@ -21,6 +21,10 @@ inputs:
     description: "Should remove stale git lock files of the workspace"
     required: false
     default: "true"
+  remove-half-cloned:
+    description: "Should remove the git submodules of the workspace that were left half cloned"
+    required: false
+    default: "true"
   recover-package-manager:
     description: "Should recover the package manager of the runner from an interrupted operation (eg: dpkg on Debian based systems)"
     required: false

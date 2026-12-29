@@ -6,7 +6,7 @@
 import * as core from "@actions/core";
 import { Exec, execAsync } from "./cmd.js";
 import { recoverPackageManager } from "./package-manager.js";
-import { removeGitLocks } from "./git.js";
+import { removeGitLocks, removeHalfCloned } from "./git.js";
 import {
     Remove,
     readMountPoints,
@@ -40,6 +40,7 @@ export async function removeAll(
     }
     if (getInput("remove-tools") === "true") await removeTools(undefined, remove, mountPoints);
     if (getInput("remove-git-locks") === "true") await removeGitLocks(undefined, remove);
+    if (getInput("remove-half-cloned") === "true") await removeHalfCloned(undefined, remove);
 }
 
 export async function run(): Promise<void> {

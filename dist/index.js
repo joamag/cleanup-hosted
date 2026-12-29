@@ -28872,7 +28872,8 @@ async function removeTools(toolsEnv = "AGENT_TOOLSDIRECTORY", remove = removePat
 
 /**
  * Finds and removes the stale git locks (the .lock files inside .git
- * directories) left in the workspace by interrupted jobs.
+ * directories) and the half cloned submodules left in the workspace by
+ * interrupted jobs.
  */
 function findGitLocks(dirPath, inGit = false) {
     const locks = [];
@@ -28902,6 +28903,53 @@ async function removeGitLocks(workspaceEnv = "GITHUB_WORKSPACE", remove = remove
     }
     console.warn(`Removed git locks using $${workspaceEnv} (${workspacePath})`);
 }
+function isHalfCloned(gitPath) {
+    // the HEAD of an interrupted clone is still the initial one, a branch that
+    // does not exist, while the one of a submodule in use is a commit
+    const headPath = path.join(gitPath, "HEAD");
+    if (!fs__default.existsSync(headPath))
+        return false;
+    const head = fs__default.readFileSync(headPath, "utf8").trim();
+    if (!head.startsWith("ref: "))
+        return false;
+    return !["packed-refs", "reftable", head.slice(5)].some(name => fs__default.existsSync(path.join(gitPath, name)));
+}
+function findHalfCloned(dirPath, rootPath = dirPath) {
+    const paths = [];
+    for (const entry of fs__default.readdirSync(dirPath, { withFileTypes: true })) {
+        const entryPath = path.join(dirPath, entry.name);
+        if (entry.isDirectory() && entry.name !== ".git") {
+            paths.push(...findHalfCloned(entryPath, rootPath));
+        }
+        else if (entry.isFile() && entry.name === ".git") {
+            // the .git file of a submodule has the path of its git directory,
+            // and git only clones the submodule again without both of them, the
+            // directories outside of the root never being part of the result
+            const contents = fs__default.readFileSync(entryPath, "utf8").trim();
+            const gitPath = path.resolve(dirPath, contents.replace("gitdir: ", ""));
+            if (!gitPath.startsWith(rootPath + path.sep))
+                continue;
+            if (isHalfCloned(gitPath))
+                paths.push(entryPath, gitPath);
+        }
+    }
+    return paths;
+}
+async function removeHalfCloned(workspaceEnv = "GITHUB_WORKSPACE", remove = removePath) {
+    const workspacePath = process$1.env[workspaceEnv];
+    if (workspacePath === undefined) {
+        console.warn(`Skipping half cloned removal, ${workspaceEnv} env does not exist`);
+        return;
+    }
+    if (!fs__default.existsSync(workspacePath)) {
+        console.warn(`Skipping half cloned removal, ${workspacePath} does not exist`);
+        return;
+    }
+    for (const targetPath of findHalfCloned(workspacePath)) {
+        await remove(targetPath);
+    }
+    console.warn(`Removed half cloned submodules using $${workspaceEnv} (${workspacePath})`);
+}
 
 /**
  * The main logic of the action: reads its inputs and runs each of the cleanups
@@ -28926,6 +28974,8 @@ async function removeAll(getInput$1 = getInput, remove = removePath, exec = exec
         await removeTools(undefined, remove, mountPoints);
     if (getInput$1("remove-git-locks") === "true")
         await removeGitLocks(undefined, remove);
+    if (getInput$1("remove-half-cloned") === "true")
+        await removeHalfCloned(undefined, remove);
 }
 async function run() {
     try {
