@@ -26,9 +26,12 @@ npm test
     remove-home-colony: true
     remove-tools: true
     remove-git-locks: true
+    remove-half-cloned: true
     recover-package-manager: true
     keep-mounts: true
 ```
+
+The `remove-half-cloned` step removes the git submodules that were being cloned when a job was cancelled during its checkout, which would make every later checkout on that runner fail (`Unable to find current revision in submodule path`), so that they are cloned again. The submodules that were completely cloned are kept.
 
 The `recover-package-manager` step completes an operation of the package manager of the runner that was interrupted (eg: a job cancelled during an `apt-get install`), which would make every later installation on that runner fail. It runs `dpkg --configure -a` (with `sudo -n` when not running as root) on the Linux runners whose dpkg was interrupted, and is skipped on the other platforms and package managers. A failed recovery is reported as a warning, not failing the job.
 

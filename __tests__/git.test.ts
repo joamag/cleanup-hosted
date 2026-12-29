@@ -1,12 +1,19 @@
 /**
- * Unit tests for the removal of the stale git locks, src/git.ts
+ * Unit tests for the removal of the stale git locks and of the half cloned
+ * submodules, src/git.ts
  */
 
 import fs from "fs";
 import os from "os";
 import path from "path";
 import { captureConsole, makeFakeRemove, makeTree } from "../__fixtures__/fakes.js";
-import { findGitLocks, removeGitLocks } from "../src/git.js";
+import {
+    findGitLocks,
+    findHalfCloned,
+    isHalfCloned,
+    removeGitLocks,
+    removeHalfCloned
+} from "../src/git.js";
 
 const itUnix = process.platform === "win32" ? it.skip : it;
 
@@ -97,6 +104,112 @@ describe("git.ts", () => {
             for (const [name, removed] of Object.entries(files)) {
                 expect([name, fs.existsSync(path.join(workspace, name))]).toEqual([name, !removed]);
             }
+        } finally {
+            cap.restore();
+            delete process.env[varName];
+            fs.rmSync(workspace, { recursive: true, force: true });
+        }
+    });
+
+    it("isHalfCloned is only true for a HEAD whose branch does not exist", () => {
+        const root = makeTree([
+            "half/HEAD",
+            "commit/HEAD",
+            "branch/HEAD",
+            "branch/refs/heads/master",
+            "packed/HEAD",
+            "packed/packed-refs",
+            "reftable/HEAD",
+            "reftable/reftable/tables.list",
+            "empty/config"
+        ]);
+        for (const name of ["half", "branch", "packed", "reftable"]) {
+            fs.writeFileSync(path.join(root, name, "HEAD"), "ref: refs/heads/master\n");
+        }
+        fs.writeFileSync(path.join(root, "commit", "HEAD"), `${"a".repeat(40)}\n`);
+        try {
+            const halfCloned = fs
+                .readdirSync(root)
+                .filter(name => isHalfCloned(path.join(root, name)));
+            expect(halfCloned).toEqual(["half"]);
+        } finally {
+            fs.rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it("findHalfCloned ignores the git directories outside of the path", () => {
+        const root = makeTree(["libs/pushi/.git"]);
+        const other = makeTree(["HEAD"]);
+        fs.writeFileSync(path.join(other, "HEAD"), "ref: refs/heads/.invalid\n");
+        fs.writeFileSync(path.join(root, "libs", "pushi", ".git"), `gitdir: ${other}\n`);
+        try {
+            expect(isHalfCloned(other)).toBe(true);
+            expect(findHalfCloned(root)).toEqual([]);
+        } finally {
+            fs.rmSync(root, { recursive: true, force: true });
+            fs.rmSync(other, { recursive: true, force: true });
+        }
+    });
+
+    it("removeHalfCloned skips when env var is unset", async () => {
+        const remove = makeFakeRemove();
+        const cap = captureConsole();
+        const varName = "TEST_WORKSPACE_UNSET";
+        delete process.env[varName];
+        try {
+            await removeHalfCloned(varName, remove);
+        } finally {
+            cap.restore();
+        }
+        expect(remove.calls).toEqual([]);
+        expect(cap.captured.warn.length).toBe(1);
+        expect(cap.captured.warn[0]).toMatch(/Skipping half cloned removal/);
+    });
+
+    it("removeHalfCloned skips when the path does not exist", async () => {
+        const remove = makeFakeRemove();
+        const cap = captureConsole();
+        const varName = "TEST_WORKSPACE_MISSING";
+        process.env[varName] = path.join(os.tmpdir(), "cleanup-hosted-missing");
+        try {
+            await removeHalfCloned(varName, remove);
+        } finally {
+            cap.restore();
+            delete process.env[varName];
+        }
+        expect(remove.calls).toEqual([]);
+        expect(cap.captured.warn.length).toBe(1);
+        expect(cap.captured.warn[0]).toMatch(/Skipping half cloned removal, .* does not exist/);
+    });
+
+    it("removeHalfCloned removes only the submodules that were left half cloned", async () => {
+        const cap = captureConsole();
+        const varName = "TEST_WORKSPACE_REAL";
+        const files: Record<string, [string, boolean]> = {
+            ".git/HEAD": ["ref: refs/heads/master", false],
+            ".git/modules/libs/pushi/HEAD": ["ref: refs/heads/.invalid", true],
+            ".git/modules/libs/pushi/config": ["", true],
+            ".git/modules/libs/uxf/HEAD": ["ref: refs/heads/.invalid", true],
+            ".git/modules/libs/jquery/HEAD": ["b".repeat(40), false],
+            "libs/pushi/.git": ["gitdir: ../../.git/modules/libs/pushi", true],
+            "libs/jquery/.git": ["gitdir: ../../.git/modules/libs/jquery", false],
+            "libs/jquery/jquery.js": ["", false],
+            "libs/former/.git": ["gitdir: ../../.git/modules/libs/former", false],
+            "package.json": ["", false]
+        };
+        const workspace = makeTree([...Object.keys(files), "libs/uxf/.git"]);
+        const uxfPath = path.join(workspace, ".git", "modules", "libs", "uxf");
+        for (const [name, [contents]] of Object.entries(files)) {
+            fs.writeFileSync(path.join(workspace, name), `${contents}\n`);
+        }
+        fs.writeFileSync(path.join(workspace, "libs", "uxf", ".git"), `gitdir: ${uxfPath}\n`);
+        process.env[varName] = workspace;
+        try {
+            await removeHalfCloned(varName);
+            for (const [name, [, removed]] of Object.entries(files)) {
+                expect([name, fs.existsSync(path.join(workspace, name))]).toEqual([name, !removed]);
+            }
+            expect(fs.readdirSync(path.join(workspace, "libs", "uxf"))).toEqual([]);
         } finally {
             cap.restore();
             delete process.env[varName];

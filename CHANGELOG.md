@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Unit tests using `node:test`
 * Module exports for `index.js` to enable testing
 * Support for the removal of stale git lock files of the workspace (eg: of submodules), left by interrupted jobs
+* Support for the removal of the git submodules left half cloned in the workspace by interrupted jobs, which made every later checkout fail
 * Recovery of an interrupted package manager on the runner (dpkg on Debian based systems), left by jobs cancelled during an installation
 * Unit tests running on Linux, macOS and Windows
 * Keeping of the mount points (eg: the persistent caches of a self-hosted runner) and their contents in every removal, with the `keep-mounts` option
